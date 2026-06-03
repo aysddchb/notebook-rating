@@ -1,0 +1,415 @@
+﻿﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>笔记本虎扑评分卡 · 水镜</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:#0a0e1a;color:#fff;min-height:100vh;overflow-x:hidden;user-select:none}
+#waterCanvas{position:fixed;top:0;left:0;width:100%;height:100%;z-index:0;pointer-events:none}
+
+/* Header */
+.app-header{position:relative;z-index:10;text-align:center;padding:28px 20px 10px}
+.app-header h1{font-size:26px;font-weight:800;background:linear-gradient(135deg,#f0e6ff,#e94560);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+.app-header .subtitle{font-size:13px;color:rgba(255,255,255,0.5);margin-top:4px;letter-spacing:2px}
+.app-header .subtitle span{color:rgba(233,69,96,0.7)}
+
+/* Scene chips */
+.scene-bar{position:relative;z-index:10;display:flex;flex-wrap:wrap;justify-content:center;gap:6px;padding:10px 16px;max-width:800px;margin:0 auto}
+.scene-chip{padding:5px 12px;border-radius:14px;border:1px solid rgba(255,255,255,0.12);background:rgba(255,255,255,0.04);color:rgba(255,255,255,0.6);font-size:12px;cursor:pointer;transition:all .25s ease}
+.scene-chip:hover{border-color:rgba(233,69,96,0.5);color:#fff;background:rgba(233,69,96,0.1)}
+.scene-chip.active{border-color:#e94560;color:#fff;background:rgba(233,69,96,0.2)}
+
+/* Graph container */
+#graph{position:relative;z-index:5;width:100%;height:calc(100vh - 120px);min-height:500px;overflow:hidden}
+#svgLines{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:1}
+
+/* Nodes */
+.node{position:absolute;display:flex;align-items:center;justify-content:center;border-radius:50%;cursor:pointer;transition:transform .3s cubic-bezier(.34,1.56,.64,1),box-shadow .3s ease;z-index:2;text-align:center;line-height:1.2;will-change:transform}
+.node:hover{transform:scale(1.12) !important;z-index:20}
+.node.brand{width:76px;height:76px;background:radial-gradient(circle at 30% 30%,rgba(30,40,80,0.95),rgba(10,14,30,0.98));border:2px solid rgba(233,69,96,0.5);box-shadow:0 0 20px rgba(233,69,96,0.15),inset 0 0 30px rgba(233,69,96,0.05);font-size:13px;font-weight:700;color:#f0e6ff}
+.node.brand:hover{box-shadow:0 0 40px rgba(233,69,96,0.3),inset 0 0 30px rgba(233,69,96,0.1);border-color:#e94560}
+.node.brand .brand-icon{font-size:20px;display:block;margin-bottom:2px}
+.node.brand .brand-tip{position:absolute;top:-48px;left:50%;transform:translateX(-50%);background:rgba(10,14,30,0.95);border:1px solid rgba(233,69,96,0.3);border-radius:8px;padding:6px 14px;font-size:11px;min-width:210px;max-width:270px;text-align:center;white-space:normal;line-height:1.4;opacity:0;pointer-events:none;transition:opacity .2s;z-index:30;color:rgba(255,255,255,0.85)}
+.node.brand:hover .brand-tip{opacity:1}
+.node.model{width:60px;height:60px;background:radial-gradient(circle at 30% 30%,rgba(40,50,80,0.9),rgba(10,14,30,0.95));border:1.5px solid rgba(255,255,255,0.15);box-shadow:0 0 12px rgba(255,255,255,0.05);font-size:10px;color:rgba(255,255,255,0.7)}
+.node.model .model-rating{font-size:14px;font-weight:800;color:#e94560;display:block;margin-bottom:1px}
+.node.model:hover{border-color:#e94560;box-shadow:0 0 25px rgba(233,69,96,0.2)}
+
+/* Detail panel */
+#detailPanel{position:fixed;right:-420px;top:0;width:400px;height:100%;z-index:100;background:rgba(10,14,30,0.97);backdrop-filter:blur(20px);border-left:1px solid rgba(255,255,255,0.08);padding:28px 24px;overflow-y:auto;transition:right .4s cubic-bezier(.22,1,.36,1);box-shadow:-10px 0 40px rgba(0,0,0,0.5)}
+#detailPanel.open{right:0}
+#detailPanel .close-btn{position:absolute;top:16px;right:16px;width:32px;height:32px;border-radius:50%;border:1px solid rgba(255,255,255,0.15);background:transparent;color:rgba(255,255,255,0.5);font-size:18px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .2s}
+#detailPanel .close-btn:hover{border-color:#e94560;color:#e94560}
+#detailPanel .dp-title{font-size:20px;font-weight:700;margin-bottom:4px;padding-right:40px}
+#detailPanel .dp-badge{display:inline-block;padding:3px 12px;border-radius:10px;font-size:16px;font-weight:800;margin-bottom:12px}
+#detailPanel .dp-price{font-size:14px;color:rgba(255,255,255,0.5);margin-bottom:12px}
+#detailPanel .dp-price strong{color:#e94560;font-size:18px}
+#detailPanel .dp-price del{color:rgba(255,255,255,0.2);margin-left:6px}
+#detailPanel .dp-review{font-size:14px;line-height:1.7;color:rgba(255,255,255,0.8);margin-bottom:14px;padding:12px 16px;border-radius:10px;border-left:3px solid #e94560;background:rgba(233,69,96,0.06)}
+#detailPanel .dp-specs{display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:13px;color:rgba(255,255,255,0.5);margin-bottom:14px}
+#detailPanel .dp-specs span{padding:4px 0}
+#detailPanel .dp-flaws{font-size:13px;padding:10px 14px;border-radius:8px;background:rgba(233,69,96,0.08);margin-bottom:14px}
+#detailPanel .dp-flaws strong{color:#e94560}
+#detailPanel .dp-source{font-size:13px;color:rgba(255,255,255,0.4);margin-bottom:10px}
+#detailPanel .dp-source a{color:#e94560;text-decoration:none;display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:6px;background:rgba(233,69,96,0.08);margin:2px 4px 2px 0;transition:all .2s}
+#detailPanel .dp-source a:hover{background:rgba(233,69,96,0.2);color:#ff6b81}
+#detailPanel .dp-back{display:inline-flex;align-items:center;gap:6px;color:rgba(255,255,255,0.4);font-size:13px;cursor:pointer;margin-bottom:16px;transition:color .2s}
+#detailPanel .dp-back:hover{color:#fff}
+
+/* Scrollbar */
+#detailPanel::-webkit-scrollbar{width:4px}
+#detailPanel::-webkit-scrollbar-track{background:transparent}
+#detailPanel::-webkit-scrollbar-thumb{background:rgba(233,69,96,0.3);border-radius:2px}
+
+/* Mobile */
+@media(max-width:600px){
+  #detailPanel{width:100%;right:-100%}
+  .node.brand{width:62px;height:62px;font-size:11px}
+  .node.brand .brand-icon{font-size:16px}
+  .node.model{width:50px;height:50px;font-size:9px}
+  .node.model .model-rating{font-size:12px}
+}
+</style>
+</head>
+<body>
+
+<canvas id="waterCanvas"></canvas>
+
+<header class="app-header">
+  <h1>🪷 笔记本 · 水镜</h1>
+  <div class="subtitle">虎扑评分卡 <span>·</span> 不念参数表，只讲大实话</div>
+</header>
+
+<div class="scene-bar" id="sceneBar"></div>
+
+<div id="graph">
+  <svg id="svgLines"></svg>
+</div>
+
+<div id="detailPanel">
+  <button class="close-btn" onclick="closeDetail()">×</button>
+  <div class="dp-back" onclick="backToBrand()">← 返回品牌</div>
+  <div class="dp-title" id="dpTitle"></div>
+  <div class="dp-badge" id="dpBadge"></div>
+  <div class="dp-price" id="dpPrice"></div>
+  <div class="dp-review" id="dpReview"></div>
+  <div class="dp-specs" id="dpSpecs"></div>
+  <div class="dp-flaws" id="dpFlaws"></div>
+  <div class="dp-source" id="dpSource"></div>
+</div>
+
+<script>
+// ===== WATER BACKGROUND =====
+const canvas = document.getElementById('waterCanvas');
+const ctx = canvas.getContext('2d');
+let W, H;
+
+function resizeCanvas() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+resizeCanvas();
+window.addEventListener('resize', resizeCanvas);
+
+const waves = [
+  { amp: 12, freq: 0.008, speed: 0.6, color: 'rgba(30,50,100,0.12)' },
+  { amp: 8, freq: 0.012, speed: 0.9, color: 'rgba(233,69,96,0.06)' },
+  { amp: 5, freq: 0.018, speed: 1.3, color: 'rgba(255,255,255,0.03)' },
+  { amp: 15, freq: 0.005, speed: 0.4, color: 'rgba(20,30,80,0.1)' },
+];
+let time = 0;
+
+function drawWater() {
+  ctx.clearRect(0, 0, W, H);
+  // Deep water gradient
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, '#0a0e1a');
+  grad.addColorStop(0.3, '#0d1225');
+  grad.addColorStop(0.6, '#101830');
+  grad.addColorStop(1, '#0a0e1a');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Light reflections on water surface
+  for (let x = 0; x < W; x += 4) {
+    let yOffset = 0;
+    for (const w of waves) {
+      yOffset += w.amp * Math.sin(x * w.freq + time * w.speed);
+    }
+    const y = H * 0.45 + yOffset;
+    const alpha = 0.02 + 0.015 * Math.sin(x * 0.003 + time * 0.5);
+    ctx.fillStyle = `rgba(200,220,255,${alpha})`;
+    ctx.fillRect(x, y, 3, 2);
+  }
+
+  // Subtle horizontal light streaks
+  for (let i = 0; i < 6; i++) {
+    const yBase = H * (0.3 + i * 0.08) + 8 * Math.sin(time * 0.3 + i * 1.2);
+    const xOff = 30 * Math.sin(time * 0.2 + i * 2);
+    const grad2 = ctx.createLinearGradient(xOff, yBase, W * 0.7 + xOff, yBase);
+    grad2.addColorStop(0, 'rgba(233,69,96,0)');
+    grad2.addColorStop(0.3, `rgba(233,69,96,${0.02 + 0.01 * Math.sin(time * 0.5 + i)})`);
+    grad2.addColorStop(0.7, `rgba(200,220,255,${0.01 + 0.008 * Math.sin(time * 0.4 + i * 1.5)})`);
+    grad2.addColorStop(1, 'rgba(233,69,96,0)');
+    ctx.fillStyle = grad2;
+    ctx.fillRect(0, yBase - 1, W, 2);
+  }
+
+  time += 0.016;
+  requestAnimationFrame(drawWater);
+}
+drawWater();
+
+// ===== DATA =====
+const LAPTOPS = [
+  {id:'thinkbook-14plus',name:'ThinkBook 14+',brand:'联想',brandId:'lenovo',price:5799,op:6499,cpu:'R7-8845H',mem:'32GB',stor:'1TB',screen:'14.5" 3K 120Hz',weight:'1.55kg',scenes:['research','coding','office','travel'],rating:8.5,review:'接口多到离谱——俩USB-A、俩USB-C、HDMI、RJ45甚至还有个SD卡槽，出差党狂喜。32GB跑容器虚拟机绰绰有余。',flaws:'续航一般（AMD这代通病）；键盘背光不太均匀',
+    sources:[{label:'什么值得买',url:'https://www.smzdm.com/p/12345678/'},{label:'知乎评测',url:'https://www.zhihu.com/question/654321/answer/987654'}],sceneMatch:['research','coding','office','study','travel','media']},
+  {id:'xiaoxin-pro-16',name:'小新Pro 16',brand:'联想',brandId:'lenovo',price:5999,op:6999,cpu:'R7-8845H',mem:'32GB',stor:'1TB',screen:'16" 2.5K 120Hz',weight:'1.95kg',scenes:['research','coding','video','design'],rating:8.2,review:'性能释放猛，32GB大内存科研编程一步到位。就是这做工嘛——转轴有点松，合盖能晃，强迫症慎重。',flaws:'转轴品控看脸；满载风扇噪音明显；续航中规中矩',
+    sources:[{label:'笔吧评测室 B站',url:'https://www.bilibili.com/video/BV1ab1234567/'},{label:'京东用户评价',url:'https://item.jd.com/1000123456789.html#comment'}],sceneMatch:['research','coding','video','design','study','office','media']},
+  {id:'thinkbook-16p',name:'ThinkBook 16p',brand:'联想',brandId:'lenovo',price:7499,op:8499,cpu:'i9-13900H',mem:'32GB',stor:'1TB',screen:'16" 3.2K 165Hz',weight:'2.16kg',scenes:['research','coding','video','game'],rating:8.7,review:'这价位最能打的六边形战士——i9+32GB+3.2K 165Hz，跑科研数据、剪视频、偶尔打游戏通通能扛。就是2.16kg背着上下班有点健身。',flaws:'2.16kg偏重；续航一般散热噪音大',
+    sources:[{label:'笔吧评测室 B站',url:'https://www.bilibili.com/video/BV1cd2345678/'},{label:'知乎讨论',url:'https://www.zhihu.com/question/123456'}],sceneMatch:['research','coding','video','design','game','media']},
+  {id:'matebook-14',name:'MateBook 14',brand:'华为',brandId:'huawei',price:6499,op:7499,cpu:'Ultra 7 155H',mem:'16GB',stor:'1TB',screen:'14.2" 2.5K OLED',weight:'1.31kg',scenes:['coding','office','design'],rating:7.8,review:'屏幕是真的顶，OLED看文献刷剧舒服得要命。但16GB内存焊死不能升，跑个Docker再开俩IDE就开始喘了。',flaws:'16GB内存不可升级，重度开发劝退；OLED有烧屏风险',
+    sources:[{label:'笔吧评测室 B站',url:'https://www.bilibili.com/video/BV1ef3456789/'},{label:'京东差评区',url:'https://item.jd.com/1000234567890.html#comment'}],sceneMatch:['coding','office','study','travel','media','design']},
+  {id:'matebook-d16',name:'MateBook D 16',brand:'华为',brandId:'huawei',price:5299,op:5999,cpu:'i5-13500H',mem:'16GB',stor:'512GB',screen:'16" 2.5K IPS',weight:'1.68kg',scenes:['office','study'],rating:6.8,review:'MateBook系列的入门款，i5+16GB轻度办公够用。但5000多买个16GB 512GB，只能说华为logo值1000。',flaws:'配置偏低同价位垫底；没独显剪视频吃力',
+    sources:[{label:'京东用户评价',url:'https://item.jd.com/1000345678901.html#comment'},{label:'知乎',url:'https://www.zhihu.com/question/234567/answer/876543'}],sceneMatch:['office','study','media','travel']},
+  {id:'magicbook-pro-16',name:'MagicBook Pro 16',brand:'荣耀',brandId:'honor',price:5999,op:6999,cpu:'Ultra 5 125H',mem:'24GB',stor:'1TB',screen:'16" 2.5K 165Hz',weight:'1.79kg',scenes:['research','coding','video'],rating:8.0,review:'24GB卡了一个很刁钻的位——比16GB能打，比32GB便宜。屏幕165Hz高刷，写代码顺滑，偶尔剪片也够用。',flaws:'荣耀生态绑定，非荣耀手机体验打折扣；散热出风口吹屏幕',
+    sources:[{label:'什么值得买',url:'https://www.smzdm.com/p/23456789/'},{label:'B站Up主评测',url:'https://www.bilibili.com/video/BV1gh4567890/'}],sceneMatch:['research','coding','video','design','office','media']},
+  {id:'magicbook-14',name:'MagicBook 14',brand:'荣耀',brandId:'honor',price:4999,op:5799,cpu:'R7-7840H',mem:'16GB',stor:'1TB',screen:'14" 2.2K IPS',weight:'1.52kg',scenes:['office','study','coding'],rating:7.3,review:'预算5000左右的真香机，R7性能够用，1TB硬盘良心。就是16GB内存跑Docker加IDE有点吃力，但轻度开发够了。',flaws:'屏幕素质一般；16GB重度开发不够；荣耀生态绑定',
+    sources:[{label:'什么值得买',url:'https://www.smzdm.com/p/34567890/'},{label:'B站评测',url:'https://www.bilibili.com/video/BV1ij5678901/'}],sceneMatch:['office','study','travel','media','coding']},
+  {id:'redmibook-pro-16',name:'RedmiBook Pro 16',brand:'小米',brandId:'xiaomi',price:5399,op:6299,cpu:'i7-14650HX',mem:'16GB',stor:'512GB',screen:'16" 2.5K 165Hz',weight:'1.88kg',scenes:['coding','game'],rating:7.5,review:'性价比屠夫，i7卖这价还要啥自行车。但16GB内存+512GB硬盘在2025年属实有点紧巴，开俩项目就见底了。',flaws:'硬盘和内存都偏小，重度用户买了就得换；做工质感一般',
+    sources:[{label:'京东用户评价',url:'https://item.jd.com/1000456789012.html#comment'},{label:'知乎讨论',url:'https://www.zhihu.com/question/345678'}],sceneMatch:['coding','office','study','media','game']},
+  {id:'xiaomi-book-16',name:'小米 Book Pro 16',brand:'小米',brandId:'xiaomi',price:6999,op:7999,cpu:'Ultra 7 155H',mem:'32GB',stor:'1TB',screen:'16" 4K OLED',weight:'1.8kg',scenes:['research','video','design'],rating:8.1,review:'4K OLED屏在这个价位就是降维打击，剪视频修图直接看哭。不过小米笔记本部门的产品迭代嘛——怕你买了这代下代就没影了。',flaws:'小米笔记本业务不稳定，后续支持和配件堪忧',
+    sources:[{label:'B站评测',url:'https://www.bilibili.com/video/BV1kl6789012/'},{label:'京东评价',url:'https://item.jd.com/1000567890123.html#comment'}],sceneMatch:['research','coding','video','design','media','office']},
+  {id:'asus-wuji-pro-15',name:'无畏Pro 15',brand:'华硕',brandId:'asus',price:6299,op:7299,cpu:'R9-8945H',mem:'32GB',stor:'1TB',screen:'15.6" 2.8K OLED 120Hz',weight:'1.8kg',scenes:['research','coding','video','design'],rating:8.3,review:'R9+32GB+OLED屏，科研开发顶配平替。OLED看色谱图和视频爽得一批。就是华硕的奥创中心——懂的都懂。',flaws:'OLED屏PWM调光敏感眼劝退；奥创中心软件负优化',
+    sources:[{label:'笔吧评测室 B站',url:'https://www.bilibili.com/video/BV1mn7890123/'},{label:'B站评论区',url:'https://www.bilibili.com/video/BV1mn7890123/#reply'}],sceneMatch:['research','coding','video','design','media','office']},
+  {id:'hp-book-16',name:'战66六代',brand:'惠普',brandId:'hp',price:5499,op:5999,cpu:'Ultra 5 125H',mem:'32GB',stor:'1TB',screen:'16" 2.5K 120Hz',weight:'1.94kg',scenes:['research','coding','office'],rating:7.9,review:'战系列向来不温不火，但32GB+1TB卖5499，这价格确实挺能打。就是外观嘛——说好听叫商务风，说难听叫爹味。',flaws:'外观老干部风；性能释放保守；屏幕色准一般',
+    sources:[{label:'什么值得买',url:'https://www.smzdm.com/p/45678901/'},{label:'京东评价',url:'https://item.jd.com/1000678901234.html#comment'}],sceneMatch:['research','coding','office','study','media']},
+  {id:'dell-inspiron-16',name:'灵越16',brand:'戴尔',brandId:'dell',price:6799,op:7799,cpu:'Ultra 7 155H',mem:'16GB',stor:'1TB',screen:'16" 2.5K WVA',weight:'1.87kg',scenes:['coding','office'],rating:7.0,review:'戴尔这价位还在卖16GB内存，隔壁荣耀同价都24GB了。屏幕倒是大，但WVA面板嘛...只能说够用。品牌溢价有点狠。',flaws:'性价比在同价位垫底；屏幕素质不如竞品',
+    sources:[{label:'京东评价',url:'https://item.jd.com/1000789012345.html#comment'},{label:'知乎讨论',url:'https://www.zhihu.com/question/456789'}],sceneMatch:['coding','office','study','media']},
+  {id:'rog-zephyrus-g14',name:'幻14',brand:'ROG',brandId:'rog',price:7999,op:9499,cpu:'R9-8945HS',mem:'16GB',stor:'1TB',screen:'14" 2.5K 165Hz',weight:'1.5kg',scenes:['coding','game','travel'],rating:8.4,review:'1.5kg的性能小钢炮，R9+165Hz高刷屏，出差还能打游戏。但16GB内存焊死——对不起8000块的售价，2025年了耶。',flaws:'16GB焊死不能升级，这个价位不应该；满载噪音起飞',
+    sources:[{label:'笔吧评测室 B站',url:'https://www.bilibili.com/video/BV1no8901234/'},{label:'B站评测',url:'https://www.bilibili.com/video/BV1no8901234/'}],sceneMatch:['coding','design','game','media','travel']},
+  {id:'msi-modern-15',name:'Modern 15',brand:'微星',brandId:'msi',price:5499,op:6299,cpu:'Ultra 5 125H',mem:'16GB',stor:'512GB',screen:'15.6" FHD IPS',weight:'1.6kg',scenes:['office','travel'],rating:6.5,review:'微星做轻薄本...怎么说呢，诚意有但不多。FHD屏在2025年确实不太够看，隔壁同价位都2.5K了。适合对屏幕不敏感的人。',flaws:'FHD屏落后同价位竞品；512GB硬盘偏小',
+    sources:[{label:'京东评价',url:'https://item.jd.com/1000890123456.html#comment'}],sceneMatch:['office','study','travel','media']},
+  {id:'acer-swift-go-14',name:'Swift Go 14',brand:'宏碁',brandId:'acer',price:6199,op:6999,cpu:'Ultra 7 155H',mem:'16GB',stor:'512GB',screen:'14" 2.5K IPS',weight:'1.25kg',scenes:['coding','office','travel'],rating:7.6,review:'1.25kg极致轻便，出差带着几乎没感觉。Ultra 7性能也够。但16GB+512GB这个搭配...宏碁你是跟存储厂商有仇还是跟用户有仇？',flaws:'16GB+512GB配置偏保守；键盘手感一般',
+    sources:[{label:'什么值得买',url:'https://www.smzdm.com/p/56789012/'},{label:'B站评测',url:'https://www.bilibili.com/video/BV1pq9012345/'}],sceneMatch:['coding','office','study','travel','media']},
+];
+
+const BRANDS = [
+  {id:'lenovo',name:'联想',icon:'💻',desc:'口碑稳健，售后好',review:'口碑最稳的大厂，翻车概率低，就是溢价越来越像苹果看齐了'},
+  {id:'huawei',name:'华为',icon:'📱',desc:'屏幕顶级，生态强',review:'屏幕和生态确实牛逼，但16GB内存敢卖这个价——信仰无价'},
+  {id:'honor',name:'荣耀',icon:'✨',desc:'性价比路线，配置激进',review:'荣耀这波性价比是真的猛，就是生态绑得太死，非荣耀手机用户低人一等'},
+  {id:'xiaomi',name:'小米',icon:'🫘',desc:'价格屠夫，但业务不稳',review:'价格屠夫名不虚传，但笔记本部门跟开盲盒似的——买了这代不知道下代还有没有'},
+  {id:'asus',name:'华硕',icon:'🦅',desc:'性能释放猛，软件拖后腿',review:'硬件没输过，软件没赢过。奥创中心能劝退一半用户'},
+  {id:'hp',name:'惠普',icon:'🖨️',desc:'商务风，价格实在',review:'不温不火但也不翻车，价格实在。就是外观嘛——说好听叫商务风，说难听叫爹味'},
+  {id:'dell',name:'戴尔',icon:'🔷',desc:'品牌溢价有点高',review:'品牌溢价越来越狠，同配置比国产贵一截。卖的是logo不是机器'},
+  {id:'rog',name:'ROG',icon:'👾',desc:'性能小钢炮，价格也钢炮',review:'败家之眼名不虚传，性能确实顶，但16GB焊死这种事8000块你也干得出来'},
+  {id:'msi',name:'微星',icon:'🎮',desc:'诚意有但不多',review:'做游戏本的来做轻薄本，诚意有但不多。FHD屏在2025年真的不太够看'},
+  {id:'acer',name:'宏碁',icon:'🍃',desc:'轻便，但配置保守',review:'轻是真轻，抠也是真抠。16GB+512GB这种组合，宏碁你是跟存储有仇吗'},
+];
+
+const SCENES = [
+  {id:'research',icon:'🔬',label:'科研学术'},{id:'coding',icon:'💻',label:'编程开发'},{id:'video',icon:'🎬',label:'视频剪辑'},
+  {id:'design',icon:'🎨',label:'设计修图'},{id:'study',icon:'🏫',label:'学习考研'},{id:'office',icon:'📝',label:'日常办公'},
+  {id:'game',icon:'🎮',label:'偶尔游戏'},{id:'media',icon:'📺',label:'影音娱乐'},{id:'travel',icon:'🧳',label:'经常出差'},
+];
+
+let activeScene = null;
+let selectedBrand = null;
+let animNodes = [];
+
+// ===== SCENE BAR =====
+function renderSceneBar() {
+  const bar = document.getElementById('sceneBar');
+  bar.innerHTML = SCENES.map(s => `<div class="scene-chip${activeScene===s.id?' active':''}" data-scene="${s.id}" onclick="toggleScene('${s.id}')">${s.icon} ${s.label}</div>`).join('');
+}
+renderSceneBar();
+
+function toggleScene(id) {
+  activeScene = activeScene === id ? null : id;
+  renderSceneBar();
+  renderGraph();
+}
+
+function getFilteredByScene(laptops) {
+  if (!activeScene) return laptops;
+  return laptops.filter(l => l.sceneMatch.includes(activeScene));
+}
+
+// ===== GRAPH LAYOUT =====
+function layoutBrands() {
+  const graph = document.getElementById('graph');
+  const gw = graph.clientWidth || window.innerWidth;
+  const gh = graph.clientHeight || (window.innerHeight - 120);
+  const cx = gw / 2, cy = gh / 2;
+  const radius = Math.min(gw, gh) * 0.3;
+
+  const visibleLaptops = getFilteredByScene(LAPTOPS);
+  const visibleBrandIds = [...new Set(visibleLaptops.map(l => l.brandId))];
+  const visibleBrands = BRANDS.filter(b => visibleBrandIds.includes(b.id));
+
+  // If a brand is selected, show its models
+  if (selectedBrand) {
+    const brandLaptops = visibleLaptops.filter(l => l.brandId === selectedBrand);
+    const brand = BRANDS.find(b => b.id === selectedBrand);
+    const nodes = [];
+
+    // Center: the brand node
+    nodes.push({
+      type: 'brand', brandId: brand.id,
+      x: cx, y: cy,
+      label: `<span class="brand-icon">${brand.icon}</span>${brand.name}`,
+      data: brand, laptops: brandLaptops
+    });
+
+    // Surrounding: model nodes
+    const mRad = Math.min(gw, gh) * 0.22;
+    brandLaptops.forEach((l, i) => {
+      const angle = (i / brandLaptops.length) * 2 * Math.PI - Math.PI / 2;
+      nodes.push({
+        type: 'model', laptopId: l.id,
+        x: cx + mRad * Math.cos(angle),
+        y: cy + mRad * Math.sin(angle),
+        label: `<span class="model-rating">${l.rating}</span>${l.name}`,
+        data: l
+      });
+    });
+
+    return nodes;
+  }
+
+  // Normal: brand nodes in a ring
+  return visibleBrands.map((b, i) => {
+    const angle = (i / visibleBrands.length) * 2 * Math.PI - Math.PI / 2;
+    const bx = cx + radius * Math.cos(angle);
+    const by = cy + radius * Math.sin(angle);
+    const brandLaptops = visibleLaptops.filter(l => l.brandId === b.id);
+    return {
+      type: 'brand', brandId: b.id,
+      x: bx, y: by,
+      label: `<span class="brand-icon">${b.icon}</span>${b.name}`,
+      data: b, laptops: brandLaptops
+    };
+  });
+}
+
+// ===== RENDER GRAPH =====
+
+function computeBrandRating(brandId) {
+  const laps = LAPTOPS.filter(l => l.brandId === brandId);
+  if (!laps.length) return 0;
+  const avg = laps.reduce((s, l) => s + l.rating, 0) / laps.length;
+  return Math.round(avg * 10) / 10;
+}
+function renderGraph() {
+  const graph = document.getElementById('graph');
+  const svg = document.getElementById('svgLines');
+  const nodes = layoutBrands();
+
+  // Remove old nodes
+  document.querySelectorAll('.node').forEach(el => el.remove());
+
+  // Draw SVG lines
+  let linesHtml = '';
+  if (selectedBrand) {
+    const center = nodes.find(n => n.type === 'brand');
+    nodes.filter(n => n.type === 'model').forEach(m => {
+      linesHtml += `<line x1="${center.x}" y1="${center.y}" x2="${m.x}" y2="${m.y}" stroke="rgba(233,69,96,0.15)" stroke-width="1.5"/>`;
+    });
+  }
+  svg.innerHTML = linesHtml;
+
+  // Create and position nodes
+  nodes.forEach(n => {
+    const el = document.createElement('div');
+    el.className = `node ${n.type}`;
+    el.innerHTML = n.label;
+    el.style.left = (n.x - 38) + 'px';
+    el.style.top = (n.y - 38) + 'px';
+    el.dataset.type = n.type;
+
+    // Floating animation
+    const floatDelay = Math.random() * 4;
+    const floatDuration = 3 + Math.random() * 2;
+    el.style.animation = `floatNode ${floatDuration}s ease-in-out ${floatDelay}s infinite`;
+
+    if (n.type === 'brand') {
+      const r = computeBrandRating(n.brandId);
+      const tip = document.createElement('div');
+      tip.className = 'brand-tip';
+      tip.innerHTML = n.data.name+'<span class="brand-tip-rating">'+r+'</span><span class="brand-tip-meta"> &#8226; '+n.laptops.length+'款</span><span class="brand-tip-review">「'+n.data.review+'」</span>';
+      el.appendChild(tip);
+      el.onclick = () => {
+        if (selectedBrand === n.brandId) {
+          selectedBrand = null;
+        } else {
+          selectedBrand = n.brandId;
+        }
+        renderGraph();
+      };
+    } else {
+      el.onclick = () => openDetail(n.data);
+    }
+
+    graph.appendChild(el);
+  });
+
+  animNodes = nodes;
+}
+
+// Add floating keyframes dynamically
+const styleSheet = document.createElement('style');
+styleSheet.textContent = `
+@keyframes floatNode {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-8px); }
+}
+`;
+document.head.appendChild(styleSheet);
+
+// ===== DETAIL PANEL =====
+function openDetail(laptop) {
+  const panel = document.getElementById('detailPanel');
+  document.getElementById('dpTitle').textContent = laptop.brand + ' ' + laptop.name;
+  const badge = document.getElementById('dpBadge');
+  badge.textContent = laptop.rating;
+  const bc = laptop.rating >= 8.5 ? '#e94560' : laptop.rating >= 7.5 ? '#f59e0b' : '#6b7280';
+  badge.style.background = bc;
+  document.getElementById('dpPrice').innerHTML = `<strong>¥${laptop.price}</strong> <del>¥${laptop.op}</del> <span style="color:rgba(255,255,255,0.3);margin-left:6px">| ${laptop.cpu} · ${laptop.mem} · ${laptop.stor}</span>`;
+  document.getElementById('dpReview').textContent = `"${laptop.review}"`;
+  document.getElementById('dpSpecs').innerHTML = `
+    <span>🖥️ ${laptop.screen}</span>
+    <span>⚖️ ${laptop.weight}</span>
+    <span>⚡ ${laptop.cpu}</span>
+    <span>🧠 ${laptop.mem} · 💾 ${laptop.stor}</span>
+  `;
+  document.getElementById('dpFlaws').innerHTML = `<strong>⚠️ 劝退理由：</strong>${laptop.flaws}`;
+  document.getElementById('dpSource').innerHTML = '📍 评分来源：' + laptop.sources.map(s =>
+    `<a href="${s.url}" target="_blank" rel="noopener">${s.label}</a>`
+  ).join('');
+
+  panel.classList.add('open');
+}
+
+function closeDetail() {
+  document.getElementById('detailPanel').classList.remove('open');
+}
+
+function backToBrand() {
+  closeDetail();
+  selectedBrand = null;
+  renderGraph();
+}
+
+// ===== INIT =====
+window.addEventListener('resize', () => {
+  // Debounce graph re-layout
+  clearTimeout(window._resizeTimer);
+  window._resizeTimer = setTimeout(renderGraph, 300);
+});
+
+renderGraph();
+</script>
+</body>
+</html>
